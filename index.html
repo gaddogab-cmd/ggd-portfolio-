@@ -256,6 +256,7 @@ tr.zon td{background:#101a26!important}
 .mkt .mk{width:8px;height:8px;border-radius:50%;background:#3a3f48;flex:none}
 .mkt .mk.open{background:var(--green);box-shadow:0 0 5px var(--green)}
 .mkt .mk.pre{background:var(--yellow);box-shadow:0 0 4px var(--yellow)}
+.mkt .mk.night{background:#8f7dff;box-shadow:0 0 5px #8f7dff}
 .mkt.held{color:var(--fg)}
 /* event card at the top of the stock panel */
 .evcard{margin:10px 14px 0;padding:10px 12px;border:1px solid var(--line);border-left:3px solid var(--orange);background:#0a0d11;display:flex;flex-direction:column;gap:4px}
@@ -1079,7 +1080,7 @@ div.f input{background:#000;border:1px solid #333842;padding:7px 8px;font-family
 <script>
 "use strict";
 /* ============================== constants ============================== */
-const APP_VERSION = "2026.12.15.41";   // shown in the status line; devices compare it to spot an outdated copy
+const APP_VERSION = "2026.12.15.42";   // shown in the status line; devices compare it to spot an outdated copy
 function verNum(v){ return String(v || "0").split(".").reduce((a,x) => a * 1000 + (parseInt(x) || 0), 0); }
 const SCAN_URL = "https://scanner.tradingview.com/global/scan";
 const SPX = "SP:SPX";
@@ -2687,7 +2688,14 @@ const MARKET_ZONE = { america:"America/New_York", canada:"America/Toronto", braz
 const MARKET_LON = { mexico:-99, canada:-79, america:-74, brazil:-46, ireland:-6, portugal:-9, uk:0, spain:-3.7, france:2.3, belgium:4.4, netherlands:4.9,
   switzerland:8.5, germany:8.7, italy:9.2, norway:10.7, denmark:12.6, austria:16.4, sweden:18.1, poland:21, greece:23.7, finland:24.9, southafrica:28, turkey:29,
   israel:34.8, saudiarabia:46.7, uae:55.3, india:72.9, singapore:103.8, china:114.1, hongkong:114.2, taiwan:121.5, korea:127, japan:139.7, australia:151.2, newzealand:174.8 };
-// open / pre-market / after-hours / closed straight from TradingView's live session (holidays included)
+// US 23/5 trading (Nasdaq and NYSE Arca, since Sunday 6 Dec 2026): an overnight session 21:00 to 04:00 New York time,
+// Sunday evening to Friday morning, with a pause 20:00 to 21:00. Regular hours (9:30 to 16:00) are unchanged.
+function usOvernight(now){
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", weekday: "short", hour: "2-digit" }).formatToParts(now || new Date()).map(x => [x.type, x.value]));
+  const h = +p.hour;
+  return (h >= 21 && ["Sun","Mon","Tue","Wed","Thu"].includes(p.weekday)) || (h < 4 && ["Mon","Tue","Wed","Thu","Fri"].includes(p.weekday));
+}
+// open / pre-market / after-hours / overnight / closed straight from TradingView's live session (holidays included)
 function renderMarkets(){
   const el = $("mkts"); if(!el) return;
   const held = new Set(openAll().map(p => p.sym)), ex = new Map();
@@ -2696,11 +2704,11 @@ function renderMarkets(){
     const o = ex.get(q.exchange) || { q, held: false, n: 0 }; o.n++; if(held.has(sym)) o.held = true; ex.set(q.exchange, o);
   });
   if(!ex.size){ el.innerHTML = ""; return; }
-  const ST = { market:["open","open"], pre_market:["pre","pre-market"], post_market:["pre","after-hours"] };
+  const ST = { market:["open","open"], pre_market:["pre","pre-market"], post_market:["pre","after-hours"], overnight:["night","overnight session (21:00 to 04:00 New York, Nasdaq and NYSE Arca)"] };
   // west to east
   const list = [...ex.entries()].sort((a,b) => ((MARKET_LON[a[1].q.market] ?? 0) - (MARKET_LON[b[1].q.market] ?? 0)) || a[0].localeCompare(b[0]));
   el.innerHTML = list.map(([name, { q, held }]) => {
-    const st = ST[q.current_session] || ["", "closed"], zone = MARKET_ZONE[q.market];
+    const st = ST[q.current_session] || (q.market === "america" && usOvernight() ? ST.overnight : ["", "closed"]), zone = MARKET_ZONE[q.market];
     const t = zone ? new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour:"2-digit", minute:"2-digit" }).format(new Date()) : "";
     return `<span class="mkt${held ? " held" : ""}" title="${esc(name)}: ${st[1]}${zone ? " · local time " + t : ""}${held ? " · you hold stocks here" : " · watchlist only"}"><span class="mk ${st[0]}"></span>${exFlag(q)}${esc(name)}${t ? ` <b>${t}</b>` : ""}</span>`;
   }).join("");
@@ -2713,7 +2721,7 @@ function renderClocks(){
     const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: z, hourCycle:"h23", weekday:"short", hour:"2-digit", minute:"2-digit" }).formatToParts(now).map(x => [x.type, x.value]));
     const mins = +p.hour * 60 + +p.minute, wk = !["Sat","Sun"].includes(p.weekday);
     const open = wk && mins >= o[0]*60 + o[1] && mins < c[0]*60 + c[1];
-    return `<span class="cl" title="${n}: stock exchange ${open ? "open" : "closed"} (regular hours, holidays not included)"><span class="mk${open ? " open" : ""}"></span>${n}<b>${p.hour}:${p.minute}</b></span>`;
+    return `<span class="cl" title="${n}: stock exchange ${open ? "open" : "closed"} (regular hours, holidays not included)${z === "America/New_York" ? ". US stocks also trade 21:00 to 04:00 New York time on Nasdaq and NYSE Arca (23/5 since 6 Dec 2026)" : ""}"><span class="mk${open ? " open" : ""}"></span>${n}<b>${p.hour}:${p.minute}</b></span>`;
   }).join("");
 }
 function renderStock(){
